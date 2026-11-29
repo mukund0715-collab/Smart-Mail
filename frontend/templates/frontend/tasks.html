@@ -1,0 +1,132 @@
+{% extends "frontend/base.html" %}
+{% block title %}Task Manager · Smart-Mail OS{% endblock %}
+
+{% block extra_head %}
+<style>
+  .tasks-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+  .task-stats { display: flex; gap: 12px; }
+  .t-pill { background: var(--window-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 700; }
+
+  .create-bar {
+    background: var(--window-bg); border: 1px solid var(--border-highlight);
+    border-radius: var(--radius-md); padding: 16px; margin-bottom: 22px;
+    display: grid; grid-template-columns: 1fr 260px auto; gap: 12px;
+  }
+  @media (max-width: 800px) { .create-bar { grid-template-columns: 1fr; } }
+
+  .t-input { background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 9px; padding: 11px 14px; color: white; font-size: 13.5px; outline: none; }
+  .task-grid { display: flex; flex-direction: column; gap: 10px; }
+  .task-item-card {
+    background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .task-item-card.completed { opacity: 0.5; }
+  .task-item-card.completed .t-desc { text-decoration: line-through; }
+  .del-btn {
+    background: rgba(244,63,94,0.12); color: #fb7185; border: 1px solid rgba(244,63,94,0.3);
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="tasks-header">
+  <div>
+    <h1 style="margin:0 0 6px 0; font-size:24px; font-weight:800;">Global Task Manager</h1>
+    <p style="margin:0; color:var(--text-dim); font-size:13.5px;">Create, track, and complete action items across your entire mailbox.</p>
+  </div>
+  <div class="task-stats">
+    <a href="?status=all" class="t-pill" style="{% if filter_status == 'all' %}border-color:var(--accent);{% endif %}">All ({{ total_tasks }})</a>
+    <a href="?status=pending" class="t-pill" style="color:var(--warn); {% if filter_status == 'pending' %}border-color:var(--warn);{% endif %}">Pending ({{ pending_tasks }})</a>
+    <a href="?status=completed" class="t-pill" style="color:var(--ok); {% if filter_status == 'completed' %}border-color:var(--ok);{% endif %}">Completed ({{ completed_tasks }})</a>
+  </div>
+</div>
+
+<form id="full-task-form" class="create-bar">
+  <input type="text" id="full-task-desc" class="t-input" placeholder="Enter a new task or follow-up item..." required>
+  <select id="full-task-email" class="t-input">
+    <option value="">Attach to latest email</option>
+    {% for em in recent_emails %}
+      <option value="{{ em.id }}">{{ em.subject|default:"(no subject)"|truncatechars:35 }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn">+ Add Task</button>
+</form>
+
+<div class="os-window">
+  <div class="window-titlebar">
+    <div class="window-dots">
+      <span class="w-dot red"></span><span class="w-dot yellow"></span><span class="w-dot green"></span>
+      <span class="window-title">Tasks Queue</span>
+    </div>
+  </div>
+  <div class="window-body">
+    <div class="task-grid" id="manager-task-list">
+      {% for task in tasks %}
+      <div class="task-item-card {% if task.is_completed %}completed{% endif %}" id="mgr-row-{{ task.id }}">
+        <div style="display:flex; align-items:flex-start; gap:14px;">
+          <input type="checkbox" class="mgr-checkbox" data-action-id="{{ task.id }}" {% if task.is_completed %}checked{% endif %} style="width:18px; height:18px; accent-color:var(--accent); margin-top:2px; cursor:pointer;">
+          <div>
+            <div class="t-desc" style="font-weight:700; font-size:14.5px;">{{ task.task_description }}</div>
+            <div style="font-size:12px; color:var(--text-dim); margin-top:5px;">
+              Email: <a href="{% url 'email-detail' task.email.pk %}" style="color:var(--accent); font-weight:600;">{{ task.email.subject|default:"(no subject)" }}</a>
+              · Category: <strong>{{ task.display_intent }}</strong>
+            </div>
+          </div>
+        </div>
+        <button class="del-btn" data-del-id="{{ task.id }}">Delete</button>
+      </div>
+      {% empty %}
+      <div style="text-align:center; padding:50px; color:var(--text-dim);">No tasks found for this filter.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  document.getElementById('full-task-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const desc = document.getElementById('full-task-desc').value.trim();
+    const email_id = document.getElementById('full-task-email').value;
+    if (!desc) return;
+    try {
+      await apiPost("{% url 'create-task' %}", { task_description: desc, email_id: email_id });
+      showToast('Task created!', 'success');
+      setTimeout(() => window.location.reload(), 300);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('manager-task-list').addEventListener('change', async e => {
+    if (e.target.classList.contains('mgr-checkbox')) {
+      const id = e.target.dataset.actionId;
+      const row = document.getElementById(`mgr-row-${id}`);
+      try {
+        const res = await apiPost(`/actions/${id}/toggle/`, {});
+        row.classList.toggle('completed', res.is_completed);
+        showToast(res.is_completed ? 'Task completed' : 'Task reopened', 'success');
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        showToast(err.message, 'error');
+      }
+    }
+  });
+
+  document.getElementById('manager-task-list').addEventListener('click', async e => {
+    const delBtn = e.target.closest('[data-del-id]');
+    if (delBtn) {
+      const id = delBtn.dataset.delId;
+      try {
+        await apiPost(`/actions/${id}/delete/`, {});
+        document.getElementById(`mgr-row-${id}`).remove();
+        showToast('Task deleted', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+  });
+</script>
+{% endblock %}
