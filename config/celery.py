@@ -31,8 +31,8 @@ app.conf.task_queues = (
 )
 app.conf.task_default_queue = "io_fast_queue"
 
-app.autodiscover_tasks(["ingestion", "processing", "core", "frontend"], related_name="views")
 app.autodiscover_tasks()
+
 
 @app.task(bind=True, ignore_result=True)
 def debug_task(self):

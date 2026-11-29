@@ -1,122 +1,231 @@
 {% extends "frontend/base.html" %}
-{% block title %}{{ email.subject|default:"(no subject)" }} · Smart-Mail{% endblock %}
+{% block title %}{{ email.subject|default:"Email Detail" }} · Smart-Mail OS{% endblock %}
+
+{% block extra_head %}
+<style>
+  .workspace-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 950px) { .workspace-grid { grid-template-columns: 1fr; } }
+
+  .summary-banner { background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: 12px; padding: 14px 18px; font-size: 14px; line-height: 1.5; margin-bottom: 18px; color: #e0e7ff; }
+  textarea.reply-editor {
+    width: 100%; min-height: 320px; background: rgba(0,0,0,0.35); color: white; border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px; font-family: inherit; font-size: 14.5px; line-height: 1.65; resize: vertical; outline: none;
+  }
+  textarea.reply-editor:focus { border-color: var(--accent); }
+  .reply-actions { display: flex; gap: 12px; margin-top: 16px; align-items: center; }
+
+  .meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+  .meta-box { background: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+  .meta-box .k { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; font-weight: 700; }
+  .meta-box .v { font-size: 14px; font-weight: 800; margin-top: 6px; }
+
+  .email-body-box { background: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 12px; padding: 18px; white-space: pre-wrap; line-height: 1.7; font-size: 14px; color: #cbd5e1; max-height: 440px; overflow-y: auto; }
+  .task-row { display: flex; gap: 12px; padding: 12px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+  .task-row.completed .t-text { text-decoration: line-through; opacity: 0.5; }
+</style>
+{% endblock %}
 
 {% block content %}
-<a class="back-link" href="{% url 'dashboard' %}">← Back to inbox</a>
-
-<div class="detail-header">
-  <h1>{{ email.subject|default:"(no subject)" }}</h1>
-  <div class="from">From {{ email.sender_email }} · {{ email.received_at|date:"M j, Y g:i A" }}</div>
-
-  <div class="badge-row">
-    {% if email.metadata %}
-      <span class="badge badge-intent">{{ email.metadata.get_intent_category_display|default:"Unclassified" }}</span>
-      <div class="sentiment-bar" data-score="{{ email.metadata.sentiment_score|default:0 }}" title="Sentiment: {{ email.metadata.sentiment_score }}">
-        <div class="fill"></div>
+<a href="{% url 'dashboard' %}" style="display:inline-flex; align-items:center; gap:8px; margin-bottom:18px; color:var(--text-dim); font-size:13.5px; font-weight:700;">
+  ← Back to Command Center
+</a>
+<div style="display:flex; gap:10px; align-items:center;">
+  {% if email.display_intent == 'Spam' %}
+    <button type="button" id="not-spam-detail-btn" data-url="{% url 'remove-from-spam' email.pk %}"
+            style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.35); border-radius:8px; padding:8px 14px; font-size:12.5px; font-weight:700; cursor:pointer;">
+      ↩ Not Spam (Move to Inbox)
+    </button>
+  {% endif %}
+  <button type="button" id="delete-detail-btn" data-delete-url="{% url 'delete-email' email.pk %}"
+          style="background:rgba(244,63,94,0.15); color:#fb7185; border:1px solid rgba(244,63,94,0.35); border-radius:8px; padding:8px 14px; font-size:12.5px; font-weight:700; cursor:pointer;">
+    🗑 Delete Email
+  </button>
+</div>
+<div class="workspace-grid">
+  <div>
+    <div class="os-window" style="margin-bottom: 22px;">
+      <div class="window-titlebar">
+        <div class="window-dots">
+          <span class="w-dot red"></span><span class="w-dot yellow"></span><span class="w-dot green"></span>
+          <span class="window-title">✨ Gemini AI Reply Workspace</span>
+        </div>
       </div>
-    {% else %}
-      <span class="badge badge-muted">Still processing</span>
-    {% endif %}
-
-    {% if email.metadata.priority_flag %}
-      <span class="badge badge-priority">Priority — expedite</span>
-    {% endif %}
-  </div>
-</div>
-
-<div class="panel">
-  <h2>Original message</h2>
-  <div class="body-text">{{ email.raw_body }}</div>
-</div>
-
-{% if email.action_items.all %}
-<div class="panel">
-  <h2>Action items</h2>
-  {% for item in email.action_items.all %}
-    <div class="action-item {% if item.is_completed %}completed{% endif %}" data-item-id="{{ item.pk }}">
-      <input type="checkbox" {% if item.is_completed %}checked{% endif %}
-             data-url="{% url 'toggle-action-item' item.pk %}">
-      <div>
-        <div class="task-text">{{ item.task_description }}</div>
-        {% if item.deadline %}
-          <div class="deadline">Due {{ item.deadline|date:"M j, Y g:i A" }}</div>
+      <div class="window-body">
+        {% if not email.generated_reply %}
+          <div style="text-align:center; padding:50px 20px;">
+            <div style="font-size:34px; margin-bottom:10px;">🤖</div>
+            <h3 style="margin:0 0 8px 0;">Generate Contextual Reply</h3>
+            <p style="color:var(--text-dim); font-size:13.5px; max-width:380px; margin:0 auto 22px;">
+              Synthesize a draft response and extract action items for this <strong>{{ email.display_intent }}</strong> email.
+            </p>
+            <button class="btn" id="trigger-gen-btn" style="padding:12px 24px; font-size:14px;">✨ Generate AI Reply Now</button>
+          </div>
+        {% else %}
+          {% if email.generated_reply.summary %}
+            <div class="summary-banner"><strong>Summary:</strong> {{ email.generated_reply.summary }}</div>
+          {% endif %}
+          <textarea id="draft-editor" class="reply-editor">{{ email.generated_reply.draft_body }}</textarea>
+          <div class="reply-actions">
+            <button type="button" class="btn success" id="send-reply-btn">🚀 Send Reply Now</button>
+            <button type="button" class="btn secondary" id="save-draft-btn">Save Draft Edits</button>
+            <button type="button" class="btn secondary" id="approve-btn">✓ Mark Approved Only</button>
+          </div>
         {% endif %}
       </div>
     </div>
-  {% endfor %}
-</div>
-{% endif %}
 
-{% if email.generated_reply %}
-<div class="panel">
-  <h2>Draft reply {% if email.generated_reply.approved %}<span class="badge badge-ok">Approved</span>{% else %}<span class="badge badge-pending">Needs review</span>{% endif %}</h2>
-  {% if email.generated_reply.summary %}
-    <p class="body-text" style="color: var(--text-dim); margin-top: 0;">{{ email.generated_reply.summary }}</p>
-  {% endif %}
-  <textarea id="reply-editor" class="reply-editor">{{ email.generated_reply.draft_body }}</textarea>
-  <div class="reply-actions">
-    <button class="btn" id="save-approve-btn" data-url="{% url 'update-reply' email.pk %}">
-      {% if email.generated_reply.approved %}Save changes{% else %}Approve & save{% endif %}
-    </button>
-    <button class="btn secondary" id="save-draft-btn" data-url="{% url 'update-reply' email.pk %}">Save without approving</button>
-    <span class="save-status" id="save-status"></span>
+    <div class="os-window">
+      <div class="window-titlebar">
+        <div class="window-dots">
+          <span class="w-dot red"></span><span class="w-dot yellow"></span><span class="w-dot green"></span>
+          <span class="window-title">☑️ Extracted Tasks ({{ email.action_items.count }})</span>
+        </div>
+        <a href="{% url 'tasks-manager' %}" style="font-size:11.5px; color:var(--accent); font-weight:700;">Open Task Manager →</a>
+      </div>
+      <div class="window-body">
+        {% for item in email.action_items.all %}
+          <div class="task-row {% if item.is_completed %}completed{% endif %}" id="action-row-{{ item.id }}">
+            <input type="checkbox" data-action-id="{{ item.id }}" class="action-checkbox" {% if item.is_completed %}checked{% endif %} style="width:18px; height:18px; accent-color:var(--accent); cursor:pointer;">
+            <div class="t-text" style="font-size:14px; font-weight:600;">{{ item.task_description }}</div>
+          </div>
+        {% empty %}
+          <div style="text-align:center; padding:24px; color:var(--text-dim); font-size:13px;">No action items extracted yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="os-window">
+    <div class="window-titlebar">
+      <div class="window-dots">
+        <span class="w-dot red"></span><span class="w-dot yellow"></span><span class="w-dot green"></span>
+        <span class="window-title">Incoming Message Payload</span>
+      </div>
+    </div>
+    <div class="window-body">
+      <h1 style="font-size:19px; margin:0 0 8px 0;">{{ email.subject|default:"(no subject)" }}</h1>
+      <div style="font-size:13px; color:var(--text-dim);">
+        From <strong style="color:white;">{{ email.sender_email }}</strong> · {{ email.received_at|date:"M j, Y · g:i A" }}
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-box">
+          <div class="k">Attention</div>
+          <div class="v">{% if email.metadata.priority_flag %}<span style="color:var(--danger);">🚨 Urgent</span>{% else %}<span style="color:var(--ok);">Normal</span>{% endif %}</div>
+        </div>
+        <div class="meta-box">
+          <div class="k">Category</div>
+          <div class="v" style="color:var(--accent);">{{ email.display_intent }}</div>
+        </div>
+        <div class="meta-box">
+          <div class="k">Sentiment</div>
+          <div class="v">{{ email.metadata.sentiment_score|floatformat:2|default:"0.00" }}</div>
+        </div>
+      </div>
+
+      <div class="email-body-box">{{ email.raw_body }}</div>
+    </div>
   </div>
 </div>
-{% endif %}
-
-{% if email.metadata.deanonymization_map %}
-<div class="panel">
-  <details class="pii-panel">
-    <summary>PII de-anonymization map ({{ email.metadata.deanonymization_map|length }} entities) — sensitive, audit use only</summary>
-    <div class="pii-map">
-      {% for token, value in email.metadata.deanonymization_map.items %}
-        <div class="row"><span class="token">{{ token }}</span><span>{{ value }}</span></div>
-      {% endfor %}
-    </div>
-  </details>
-</div>
-{% endif %}
-
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-  document.querySelectorAll('.action-item input[type="checkbox"]').forEach((checkbox) => {
-    checkbox.addEventListener('change', async () => {
-      const row = checkbox.closest('.action-item');
-      checkbox.disabled = true;
+  const REPLY_URL = "{% url 'update_reply' email.id %}";
+  const SEND_URL = "{% url 'send-reply' email.id %}";
+  document.getElementById('app-main').addEventListener('click', async e => {
+    if (e.target.id === 'save-draft-btn' || e.target.id === 'approve-btn') {
+      const editor = document.getElementById('draft-editor');
+      const isApprove = e.target.id === 'approve-btn';
+      e.target.disabled = true;
       try {
-        const result = await apiPost(checkbox.dataset.url, {});
-        row.classList.toggle('completed', result.is_completed);
+        await apiPost(REPLY_URL, { draft_body: editor.value, approved: isApprove });
+        showToast(isApprove ? 'Reply Approved!' : 'Draft Saved!', 'success');
+        if (isApprove) setTimeout(() => window.location.href = "{% url 'dashboard' %}", 700);
+        else e.target.disabled = false;
       } catch (err) {
-        checkbox.checked = !checkbox.checked; // revert on failure
-        alert('Could not update this item: ' + err.message);
-      } finally {
-        checkbox.disabled = false;
+        showToast(err.message, 'error');
+        e.target.disabled = false;
       }
-    });
+    }
+      if (e.target.id === 'delete-detail-btn') {
+        if (!confirm('Delete this email and its tasks permanently?')) return;
+        try {
+          await apiPost(e.target.dataset.deleteUrl, {});
+          showToast('Email deleted', 'success');
+          setTimeout(() => window.location.href = "{% url 'dashboard' %}", 400);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    if (e.target.id === 'trigger-gen-btn') {
+      const btn = e.target;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="loader"></span> Generating with Gemini...';
+      try {
+        await apiPost("{% url 'trigger-generate-reply' email.id %}", {});
+        showToast('AI Draft & Tasks Generated!', 'success');
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        showToast(err.message, 'error');
+        btn.disabled = false;
+        btn.innerHTML = '✨ Generate AI Reply Now';
+      }
+    }
+    if (e.target.id === 'send-reply-btn') {
+      const editor = document.getElementById('draft-editor');
+      if (!editor || !editor.value.trim()) {
+        showToast('Reply body cannot be empty.', 'error');
+        return;
+      }
+      if (!confirm('Send this reply directly to {{ email.sender_email|escapejs }}?')) return;
+
+      const btn = e.target;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="loader"></span> Sending...';
+
+      try {
+        const res = await apiPost(SEND_URL, { draft_body: editor.value });
+        showToast(`Email sent to ${res.to}!`, 'success');
+        setTimeout(() => window.location.href = "{% url 'dashboard' %}", 900);
+      } catch (err) {
+        showToast(err.message, 'error');
+        btn.disabled = false;
+        btn.innerHTML = '🚀 Send Reply Now';
+      }
+      return;
+    }
+
+    if (e.target.id === 'not-spam-detail-btn') {
+      const btn = e.target;
+      btn.disabled = true;
+      btn.textContent = 'Moving...';
+      try {
+        const res = await apiPost(btn.dataset.url, {});
+        showToast(`Moved to Inbox as ${res.new_intent}`, 'success');
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        showToast(err.message, 'error');
+        btn.disabled = false;
+        btn.textContent = '↩ Not Spam (Move to Inbox)';
+      }
+      return;
+    }
   });
 
-  const editor = document.getElementById('reply-editor');
-  const status = document.getElementById('save-status');
-
-  async function saveReply(approved, button) {
-    button.disabled = true;
-    status.textContent = 'Saving…';
-    try {
-      const result = await apiPost(button.dataset.url, {
-        draft_body: editor.value,
-        approved: approved,
-      });
-      status.textContent = result.approved ? 'Saved and approved ✓' : 'Saved ✓';
-    } catch (err) {
-      status.textContent = 'Failed to save: ' + err.message;
-    } finally {
-      button.disabled = false;
+  document.getElementById('app-main').addEventListener('change', async e => {
+    if (e.target.classList.contains('action-checkbox')) {
+      const id = e.target.dataset.actionId;
+      const row = document.getElementById(`action-row-${id}`);
+      try {
+        const res = await apiPost(`/actions/${id}/toggle/`, {});
+        row.classList.toggle('completed', res.is_completed);
+        showToast(res.is_completed ? 'Task completed' : 'Task reopened', 'success');
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        showToast(err.message, 'error');
+      }
     }
-  }
-
-  document.getElementById('save-approve-btn').addEventListener('click', (e) => saveReply(true, e.target));
-  document.getElementById('save-draft-btn').addEventListener('click', (e) => saveReply(false, e.target));
+  });
 </script>
 {% endblock %}

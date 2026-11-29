@@ -35,7 +35,6 @@ INSTALLED_APPS = [
     "ingestion",
     "processing",
     "frontend",
-    'django_mailbox',
 ]
 
 MIDDLEWARE = [
@@ -70,13 +69,21 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # --------------------------------------------------------------------------
-# Database (PostgreSQL — required for pgcrypto / JSONField support)
+# Database — Django's default SQLite3
+# WAL mode + IMMEDIATE transactions + a generous lock timeout let the web
+# server, the IMAP fetcher and the Celery workers share one SQLite file
+# without "database is locked" errors under normal load.
 # --------------------------------------------------------------------------
 DATABASES = {
-    "default": env.db(
-        "DATABASE_URL",
-        default="postgres://postgres:1234@127.0.0.1:8001/emailai",
-    )
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 20,
+            "transaction_mode": "IMMEDIATE",
+            "init_command": "PRAGMA journal_mode=WAL;",
+        },
+    }
 }
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -102,16 +109,32 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 EJF_ENCRYPTION_KEYS = env.list("EJF_ENCRYPTION_KEYS", default=[])
 EJF_UNIQUE_BY_HASH = True  # store an indexable hash alongside encrypted value
 
-
-IMAP_HOST = env("IMAP_HOST", default="imap.gmail.com")
+# --------------------------------------------------------------------------
+# Inbound email via IMAP (Phase 1)
+# Use an app-specific password (Gmail / Outlook / etc.), never your main one.
+# --------------------------------------------------------------------------
+IMAP_HOST = env("IMAP_HOST", default="")
+IMAP_PORT = env.int("IMAP_PORT", default=993)
+IMAP_USE_SSL = env.bool("IMAP_USE_SSL", default=True)
 IMAP_USER = env("IMAP_USER", default="")
 IMAP_PASSWORD = env("IMAP_PASSWORD", default="")
+IMAP_FOLDER = env("IMAP_FOLDER", default="INBOX")
+IMAP_SEARCH_CRITERIA = env("IMAP_SEARCH_CRITERIA", default="UNSEEN")
+IMAP_MARK_SEEN = env.bool("IMAP_MARK_SEEN", default=True)
+IMAP_POLL_INTERVAL = env.int("IMAP_POLL_INTERVAL", default=60)  # seconds, for --loop
+IMAP_MAX_PER_POLL = env.int("IMAP_MAX_PER_POLL", default=50)
 
 # --------------------------------------------------------------------------
 # Celery — Phase 3
 # --------------------------------------------------------------------------
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://localhost:6379/1")
+
+# Set CELERY_ALWAYS_EAGER=True to run the whole pipeline inline inside the
+# process that dispatches it — no Redis or worker processes needed. Handy
+# for local development; slow for real inboxes.
+CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_ALWAYS_EAGER", default=False)
+CELERY_TASK_EAGER_PROPAGATES = True
 
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
@@ -137,26 +160,17 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
 }
 
 # Dedicated queues by workload shape (Phase 3):
-#   io_fast_queue    -> ingestion / lightweight DB writes (gevent pool)
+#   io_fast_queue    -> pipeline entry / lightweight DB writes (gevent pool)
 #   cpu_heavy_queue   -> Presidio + DistilBERT/RoBERTa inference (prefork pool)
 #   api_bound_queue   -> outbound Gemini API calls (gevent/eventlet pool)
 CELERY_TASK_ROUTES = {
-    "ingestion.views.fetch_unseen_imap_emails": {"queue": "io_fast_queue"},
-    "processing.tasks.ingest_and_persist": {"queue": "io_fast_queue"},
     "processing.tasks.process_email_pipeline": {"queue": "io_fast_queue"},
     "processing.tasks.anonymize_email": {"queue": "cpu_heavy_queue"},
     "processing.tasks.classify_intent_and_sentiment": {"queue": "cpu_heavy_queue"},
     "processing.tasks.generate_reply_with_gemini": {"queue": "api_bound_queue"},
 }
 
-from celery.schedules import crontab
-
-CELERY_BEAT_SCHEDULE = {
-    "poll-imap-every-minute": {
-        "task": "ingestion.views.fetch_unseen_imap_emails",
-        "schedule": 60.0,  # runs every 60 seconds
-    },
-}
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 # --------------------------------------------------------------------------
 # NLP / ML model configuration — Phase 4 & 5
@@ -184,16 +198,6 @@ REST_FRAMEWORK = {
 # Reuses Django's built-in admin login rather than a standalone auth UI —
 # create staff users via `createsuperuser` / admin to access the dashboard.
 # --------------------------------------------------------------------------
-LOGIN_URL = "/admin/login/"
+LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 
-# --------------------------------------------------------------------------
-# Outbound SMTP Configuration 
-# --------------------------------------------------------------------------
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = env("EMAIL_HOST", default="smtp.gmail.com")
-EMAIL_PORT = env.int("EMAIL_PORT", default=587)
-EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
-EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=EMAIL_HOST_USER)

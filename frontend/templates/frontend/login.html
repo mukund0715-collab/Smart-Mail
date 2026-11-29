@@ -1,0 +1,115 @@
+{% extends "frontend/base.html" %}
+{% block title %}Login · Smart-Mail OS{% endblock %}
+
+{% block extra_head %}
+<style>
+  .auth-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; max-width: 1020px; margin: 30px auto; }
+  @media (max-width: 900px) { .auth-grid { grid-template-columns: 1fr; } }
+
+  .guide-panel {
+    background: linear-gradient(145deg, rgba(30, 27, 75, 0.75), rgba(15, 23, 42, 0.85));
+    border: 1px solid var(--border-highlight); border-radius: var(--radius-lg); padding: 34px;
+  }
+  .step-card {
+    display: flex; gap: 14px; align-items: flex-start;
+    background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;
+  }
+  .step-num {
+    width: 28px; height: 28px; border-radius: 8px; background: var(--accent);
+    color: white; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .login-field { margin-bottom: 18px; }
+  .login-field label { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-dim); margin-bottom: 7px; }
+  .login-input {
+    width: 100%; background: rgba(0,0,0,0.4); border: 1px solid var(--border);
+    border-radius: 10px; padding: 13px 15px; color: white; font-size: 14px; outline: none;
+  }
+  .login-input:focus { border-color: var(--accent); }
+  .app-pass-input { font-family: 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: #34d399; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="auth-grid">
+  <div class="guide-panel">
+    <div style="display:inline-flex; padding:6px 12px; border-radius:99px; background:rgba(99,102,241,0.2); color:#a5b4fc; font-size:12px; font-weight:700; margin-bottom:16px;">
+      ⚡ Gmail App Password Setup
+    </div>
+    <h1 style="font-size:26px; font-weight:800; margin:0 0 12px 0;">Connect Your Mailbox</h1>
+    <p style="color:var(--text-dim); font-size:14px; line-height:1.6; margin-bottom:24px;">
+      Smart-Mail OS uses a 16-digit <strong>Google App Password</strong> to sync your emails securely via IMAP without needing your main Google password.
+    </p>
+
+    <div class="step-card">
+      <div class="step-num">1</div>
+      <div>
+        <div style="font-weight:700; font-size:13.5px;">Turn on 2-Step Verification</div>
+        <div style="font-size:12.5px; color:var(--text-dim); margin-top:2px;">Go to your <a href="https://myaccount.google.com/security" target="_blank" style="color:var(--accent); text-decoration:underline;">Google Security Settings</a> and enable 2-Step Verification.</div>
+      </div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-num">2</div>
+      <div>
+        <div style="font-weight:700; font-size:13.5px;">Create App Password</div>
+        <div style="font-size:12.5px; color:var(--text-dim); margin-top:2px;">Open <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--accent); text-decoration:underline;">myaccount.google.com/apppasswords</a>, name it <strong>Smart-Mail</strong>, and click Create.</div>
+      </div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-num">3</div>
+      <div>
+        <div style="font-weight:700; font-size:13.5px;">Sign In on the Right</div>
+        <div style="font-size:12.5px; color:var(--text-dim); margin-top:2px;">Paste your 16-letter App Password into the form. Your account is created automatically on first login.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="os-window">
+    <div class="window-titlebar">
+      <div class="window-dots">
+        <span class="w-dot red"></span><span class="w-dot yellow"></span><span class="w-dot green"></span>
+        <span class="window-title">User Authentication</span>
+      </div>
+    </div>
+
+    <div class="window-body" style="padding:32px;">
+      <h2 style="margin:0 0 6px 0; font-size:20px; font-weight:800;">Sign In to Workspace</h2>
+      <p style="margin:0 0 22px 0; font-size:13px; color:var(--text-dim);">Enter your Gmail and App Password to launch the dashboard.</p>
+
+      {% if error %}
+      <div style="background:rgba(244,63,94,0.15); border:1px solid rgba(244,63,94,0.4); color:#fda4af; padding:12px 14px; border-radius:10px; font-size:13px; font-weight:600; margin-bottom:20px;">
+        ⚠️ {{ error }}
+      </div>
+      {% endif %}
+
+      <form method="POST" action="{% url 'login' %}">
+        {% csrf_token %}
+        <div class="login-field">
+          <label>Gmail Address</label>
+          <input type="email" name="email_address" class="login-input" placeholder="you@gmail.com" required>
+        </div>
+
+        <div class="login-field">
+          <label>Workspace Password</label>
+          <input type="password" name="password" class="login-input" placeholder="Enter or create a password" required>
+        </div>
+
+        <div class="login-field">
+          <label style="display:flex; justify-content:space-between;">
+            <span>16-Digit Gmail App Password</span>
+            <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--accent); text-transform:none;">Generate code ↗</a>
+          </label>
+          <input type="password" name="app_password" class="login-input app-pass-input" placeholder="xxxx xxxx xxxx xxxx" required>
+        </div>
+
+        <button type="submit" class="btn" style="width:100%; justify-content:center; padding:13px; font-size:14px;">
+          🚀 Connect & Launch Dashboard
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

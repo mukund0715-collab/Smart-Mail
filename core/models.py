@@ -1,38 +1,35 @@
 from django.db import models
 from encrypted_json_fields.fields import EncryptedTextField
 
+from django.conf import settings
+from django.utils import timezone
+
 
 class EmailRecord(models.Model):
-    """
-    The immutable origin record for an inbound email, as received from the
-    webhook provider (SES / Mailgun / SendGrid). Nothing here is ever
-    mutated after ingestion — downstream processing writes to the related
-    EmailMetadata / ActionItem / GeneratedReply rows instead.
-    """
-
-    message_id = models.CharField(max_length=998, unique=True, db_index=True)
-    sender_email = models.EmailField(db_index=True)
-    subject = models.CharField(max_length=998, blank=True, default="")
-    received_at = models.DateTimeField(db_index=True)
-
-    # Encrypted at rest via pgcrypto-backed field. Holds the full,
-    # un-redacted body exactly as received.
-    raw_body = EncryptedTextField()
-
-    # Raw provider payload for audit / replay, stored as JSON.
-    raw_payload = models.JSONField(default=dict, blank=True)
-
-    created_at = models.DateTimeField(auto_now_add=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="emails",
+        null=True,
+        blank=True,
+    )
+    message_id = models.CharField(max_length=255, db_index=True)
+    sender_email = models.EmailField(max_length=255)
+    subject = models.CharField(max_length=255, blank=True, default="")
+    raw_body = models.TextField(blank=True, default="")
+    received_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["-received_at"]
-        indexes = [
-            models.Index(fields=["sender_email", "received_at"]),
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "message_id"],
+                name="unique_email_per_user",
+            )
         ]
 
     def __str__(self):
-        return f"{self.message_id} from {self.sender_email}"
-
+        return f"{self.sender_email} - {self.subject[:50]}"
 
 class EmailMetadata(models.Model):
     """
@@ -105,17 +102,13 @@ class GeneratedReply(models.Model):
     The AI-drafted reply for an email, after de-anonymization has restored
     real names/contact details in place of synthetic tokens.
     """
+
     email = models.OneToOneField(
         EmailRecord, on_delete=models.CASCADE, related_name="generated_reply"
     )
     summary = models.TextField(blank=True, default="")
     draft_body = models.TextField(blank=True, default="")
     approved = models.BooleanField(default=False)
-    
-    # NEW: Tracking fields for the frontend outbound dispatch
-    is_sent = models.BooleanField(default=False, db_index=True)
-    sent_at = models.DateTimeField(null=True, blank=True)
-    
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
