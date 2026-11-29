@@ -270,6 +270,3 @@ print('Done.')
 
 Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
 
-## 👤 Author
-
-**Mukund Gumathannavar** — [@mukund0715-collab](https://github.com/mukund0715-collab)
